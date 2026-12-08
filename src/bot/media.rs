@@ -12,8 +12,22 @@ pub fn extract_media_info(msg: &TgMessage, _lang: Locale) -> (String, String) {
     if let Some(photo) = msg.photo().and_then(|p| p.last()) {
         return ("photo".into(), photo.file.id.to_string());
     }
+    if let Some(animation) = msg.animation() {
+        return ("animation".into(), animation.file.id.to_string());
+    }
     if let Some(doc) = msg.document() {
-        return ("document".into(), doc.file.id.to_string());
+        let is_gif = doc
+            .mime_type
+            .as_ref()
+            .map_or(false, |m| m.essence_str() == "image/gif")
+            || doc
+                .file_name
+                .as_deref()
+                .map_or(false, |n| n.to_ascii_lowercase().ends_with(".gif"));
+        return (
+            if is_gif { "animation" } else { "document" }.into(),
+            doc.file.id.to_string(),
+        );
     }
     if let Some(video) = msg.video() {
         return ("video".into(), video.file.id.to_string());
@@ -68,6 +82,9 @@ pub fn extract_message_text(msg: &TgMessage, lang: Locale) -> String {
     }
     if msg.voice().is_some() {
         return l10n!(lang, "voice_text");
+    }
+    if msg.animation().is_some() {
+        return l10n!(lang, "animation_text");
     }
     if msg.sticker().is_some() {
         return l10n!(lang, "sticker_text");
@@ -128,6 +145,7 @@ async fn send_single_for_moderation(
     let file = input_file(file_id);
     match media_type {
         "photo" => bot.send_photo(chat_id, file).caption(caption).await?,
+        "animation" => bot.send_animation(chat_id, file).caption(caption).await?,
         "document" => bot.send_document(chat_id, file).caption(caption).await?,
         "video" => bot.send_video(chat_id, file).caption(caption).await?,
         "audio" => bot.send_audio(chat_id, file).caption(caption).await?,
@@ -156,6 +174,7 @@ async fn send_group_for_moderation(
     messages: &[ProposalMessage],
     lang: Locale,
 ) -> Result<()> {
+    // GIF не бывает в альбомах, поэтому "animation" здесь не нужен.
     let all_media = messages
         .iter()
         .all(|m| matches!(m.media_type.as_str(), "photo" | "video" | "audio"));
@@ -288,7 +307,9 @@ async fn add_reply_link_to_post(
             .link_preview_options(disabled_preview_options())
             .await?;
     } else if matches!(media_type, "sticker" | "video_note") {
+        // У стикера и видеокружка нет подписи — ссылки добавлять нечем.
     } else {
+        // GIF сюда тоже попадает: у анимации подпись редактируется нормально.
         bot.edit_message_caption(chat, MessageId(msg_id))
             .caption(final_caption)
             .parse_mode(ParseMode::Html)
@@ -347,6 +368,16 @@ async fn publish_single(
             "photo" => {
                 let mut req = bot
                     .send_photo(chat, file)
+                    .caption(caption)
+                    .parse_mode(ParseMode::Html);
+                if let Some(id) = reply_to {
+                    req = req.reply_parameters(ReplyParameters::new(MessageId(id)));
+                }
+                req.await?
+            }
+            "animation" => {
+                let mut req = bot
+                    .send_animation(chat, file)
                     .caption(caption)
                     .parse_mode(ParseMode::Html);
                 if let Some(id) = reply_to {

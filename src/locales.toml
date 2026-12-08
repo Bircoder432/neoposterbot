@@ -355,6 +355,7 @@ media_label_video_note = "📹 Video note"
 media_label_audio = "🎵 Audio"
 media_label_voice = "🎤 Voice message"
 media_label_sticker = "😊 Sticker"
+media_label_animation = "GIF"
 
 # --- Master bot v2: menus, banned clients, language, free-plan limits ---
 mbtn_clients = "👥 Clients"
@@ -843,6 +844,7 @@ media_label_video_note = "📹 Видеосообщение"
 media_label_audio = "🎵 Аудио"
 media_label_voice = "🎤 Голосовое сообщение"
 media_label_sticker = "😊 Стикер"
+media_label_animation = "GIF"
 
 # --- Мастер-бот v2: меню, заблокированные, язык, лимиты Free ---
 mbtn_clients = "👥 Клиенты"

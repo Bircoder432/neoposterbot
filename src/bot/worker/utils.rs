@@ -17,6 +17,7 @@ pub(super) fn has_content(msg: &Message) -> bool {
         || msg.audio().is_some()
         || msg.voice().is_some()
         || msg.sticker().is_some()
+        || msg.animation().is_some()
 }
 
 pub(super) async fn resolve_user_name(bot: &Bot, user_id: i64) -> String {
@@ -69,6 +70,7 @@ pub(super) fn media_label(lang: Locale, media_type: &str) -> String {
         "audio" => "media_label_audio",
         "voice" => "media_label_voice",
         "sticker" => "media_label_sticker",
+        "animation" => "media_label_sticker",
         _ => return media_type.to_string(),
     };
     l10n!(lang, key)
