@@ -725,6 +725,21 @@ async fn handle_approve(
             return Ok(());
         }
     };
+    // The original post may have been deleted while the proposal was waiting
+    // in the queue: a reply without its parent post cannot be published, so
+    // auto-reject it and tell the moderator why.
+    if let Some(parent_id) = proposal.first().parent_message_id {
+        if !proposals::parent_post_exists(bot, chat_id, state, parent_id).await {
+            bot.answer_callback_query(q.id.clone())
+                .text(l10n!(lang, "proposal_auto_rejected_deleted_post"))
+                .await?;
+            delete_callback_message(bot, chat_id, q).await?;
+            bot.send_message(chat_id, l10n!(lang, "proposal_auto_rejected_deleted_post"))
+                .await?;
+            proposals::show_next_proposal(bot, chat_id, state, lang).await?;
+            return Ok(());
+        }
+    }
     let reply_to = proposal.first().parent_message_id.map(|v| v as i32);
     let cfg = state.config.read().await;
     let channel_id = cfg.channel_id;

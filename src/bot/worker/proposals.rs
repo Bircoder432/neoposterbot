@@ -9,7 +9,7 @@ use crate::l10n;
 use crate::locales::Locale;
 use regex::Regex;
 use teloxide::prelude::*;
-use teloxide::types::{InlineKeyboardButton, InlineKeyboardMarkup};
+use teloxide::types::{InlineKeyboardButton, InlineKeyboardMarkup, MessageId};
 
 type R = anyhow::Result<()>;
 
@@ -382,80 +382,125 @@ pub(super) async fn handle_send_ban_reason(
     Ok(())
 }
 
+/// Checks that the original channel post of a reply proposal still exists.
+/// The post is briefly forwarded into the moderator chat and deleted right
+/// away (same trick as `add_replies_core`): a failed forward means the post
+/// is gone, so the reply can no longer be attached to it.
+pub(super) async fn parent_post_exists(
+    bot: &Bot,
+    mod_chat_id: ChatId,
+    state: &WorkerState,
+    parent_id: i64,
+) -> bool {
+    let cfg = state.config.read().await;
+    let channel_id = cfg.channel_id;
+    drop(cfg);
+    match bot
+        .forward_message(mod_chat_id, ChatId(channel_id), MessageId(parent_id as i32))
+        .await
+    {
+        Ok(forwarded) => {
+            let _ = bot.delete_message(mod_chat_id, forwarded.id).await;
+            true
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, parent = parent_id, "Original post of a reply proposal is missing");
+            false
+        }
+    }
+}
+
 pub(super) async fn show_next_proposal(
     bot: &Bot,
     chat_id: ChatId,
     state: &WorkerState,
     lang: Locale,
 ) -> R {
-    match state.proposals.pop_next().await {
-        None => {
-            let kb = InlineKeyboardMarkup::new(vec![vec![InlineKeyboardButton::callback(
-                l10n!(lang, "back_to_menu_btn"),
-                "menu_main",
-            )]]);
-            bot.send_message(chat_id, l10n!(lang, "no_new_proposals"))
-                .reply_markup(kb)
-                .await?;
-        }
-        Some(proposal) => {
-            bot.send_message(
-                chat_id,
-                l10n!(
-                    lang,
-                    "proposal_items_count",
-                    count = proposal.messages.len()
-                ),
-            )
-            .await?;
-            if let Err(e) = media::send_for_moderation(bot, chat_id, &proposal, lang).await {
-                bot.send_message(
-                    chat_id,
-                    l10n!(lang, "failed_display_media", e = e.to_string()),
-                )
-                .await?;
-            }
-            let first = proposal.first();
-            let text = l10n!(
-                lang,
-                "proposal_action_header",
-                id = first.id,
-                date = first.created_at.format("%d.%m.%Y %H:%M").to_string()
-            );
-            let id = first.id;
-            let remaining = state.proposals.pending_count().await;
-            let mut rows = vec![vec![
-                InlineKeyboardButton::callback(
-                    l10n!(lang, "approve_btn"),
-                    format!("approve_{id}"),
-                ),
-                InlineKeyboardButton::callback(
-                    l10n!(lang, "reject_btn"),
-                    format!("reject_{id}"),
-                ),
-            ]];
-            if remaining > 0 {
-                rows.push(vec![
-                    InlineKeyboardButton::callback(
-                        l10n!(lang, "skip_btn"),
-                        format!("skip_{id}"),
-                    ),
-                    InlineKeyboardButton::callback(
-                        l10n!(lang, "back_to_menu_btn"),
-                        "menu_main",
-                    ),
-                ]);
-            } else {
-                rows.push(vec![InlineKeyboardButton::callback(
+    loop {
+        match state.proposals.pop_next().await {
+            None => {
+                let kb = InlineKeyboardMarkup::new(vec![vec![InlineKeyboardButton::callback(
                     l10n!(lang, "back_to_menu_btn"),
                     "menu_main",
-                )]);
+                )]]);
+                bot.send_message(chat_id, l10n!(lang, "no_new_proposals"))
+                    .reply_markup(kb)
+                    .await?;
+                return Ok(());
             }
-            let kb = InlineKeyboardMarkup::new(rows);
-            bot.send_message(chat_id, text).reply_markup(kb).await?;
+            Some(proposal) => {
+                // A reply can only be published while its original post exists.
+                // If the post was already deleted, auto-reject the proposal and
+                // tell the moderator why, then move on to the next one.
+                if let Some(parent_id) = proposal.first().parent_message_id {
+                    if !parent_post_exists(bot, chat_id, state, parent_id).await {
+                        state.proposals.take_active(proposal.first().id).await;
+                        bot.send_message(
+                            chat_id,
+                            l10n!(lang, "proposal_auto_rejected_deleted_post"),
+                        )
+                        .await?;
+                        continue;
+                    }
+                }
+                bot.send_message(
+                    chat_id,
+                    l10n!(
+                        lang,
+                        "proposal_items_count",
+                        count = proposal.messages.len()
+                    ),
+                )
+                .await?;
+                if let Err(e) = media::send_for_moderation(bot, chat_id, &proposal, lang).await {
+                    bot.send_message(
+                        chat_id,
+                        l10n!(lang, "failed_display_media", e = e.to_string()),
+                    )
+                    .await?;
+                }
+                let first = proposal.first();
+                let text = l10n!(
+                    lang,
+                    "proposal_action_header",
+                    id = first.id,
+                    date = first.created_at.format("%d.%m.%Y %H:%M").to_string()
+                );
+                let id = first.id;
+                let remaining = state.proposals.pending_count().await;
+                let mut rows = vec![vec![
+                    InlineKeyboardButton::callback(
+                        l10n!(lang, "approve_btn"),
+                        format!("approve_{id}"),
+                    ),
+                    InlineKeyboardButton::callback(
+                        l10n!(lang, "reject_btn"),
+                        format!("reject_{id}"),
+                    ),
+                ]];
+                if remaining > 0 {
+                    rows.push(vec![
+                        InlineKeyboardButton::callback(
+                            l10n!(lang, "skip_btn"),
+                            format!("skip_{id}"),
+                        ),
+                        InlineKeyboardButton::callback(
+                            l10n!(lang, "back_to_menu_btn"),
+                            "menu_main",
+                        ),
+                    ]);
+                } else {
+                    rows.push(vec![InlineKeyboardButton::callback(
+                        l10n!(lang, "back_to_menu_btn"),
+                        "menu_main",
+                    )]);
+                }
+                let kb = InlineKeyboardMarkup::new(rows);
+                bot.send_message(chat_id, text).reply_markup(kb).await?;
+                return Ok(());
+            }
         }
     }
-    Ok(())
 }
 
 #[cfg(test)]
