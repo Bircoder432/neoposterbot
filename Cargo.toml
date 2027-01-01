@@ -2,7 +2,7 @@
 name = "posterbot_constructor"
 version = "2.1.0"
 edition = "2024"
-rust-version = "1.94.1"
+rust-version = "1.100.1"
 
 [dependencies]
 teloxide = { version = "0.17.0", default-features = false, features = ["rustls", "ctrlc_handler", "macros"] }
