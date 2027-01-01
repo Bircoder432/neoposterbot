@@ -91,5 +91,5 @@ pub(super) async fn get_locale(state: &Arc<MasterState>, user_id: i64) -> Locale
         .db
         .get_client_lang(user_id)
         .await
-        .unwrap_or(Locale::Ru)
+        .unwrap_or(Locale::En)
 }

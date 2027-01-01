@@ -174,7 +174,7 @@ async fn send_group_for_moderation(
     messages: &[ProposalMessage],
     lang: Locale,
 ) -> Result<()> {
-    // GIF не бывает в альбомах, поэтому "animation" здесь не нужен.
+    // GIFs never appear in albums, so "animation" is not needed here.
     let all_media = messages
         .iter()
         .all(|m| matches!(m.media_type.as_str(), "photo" | "video" | "audio"));
@@ -279,6 +279,16 @@ pub async fn publish(
         publish_group(bot, channel_id, &proposal.messages, &initial_caption).await?
     };
 
+    // Debug log: identifiers only — no caption and no file id.
+    tracing::debug!(
+        target: "worker",
+        channel_id,
+        channel_msg_id = channel_msg_id,
+        messages = proposal.messages.len(),
+        is_reply = first.parent_message_id.is_some(),
+        "channel post published (caption and file ids not logged)"
+    );
+
     if let Some(msg_id) = channel_msg_id {
         let reply_text = l10n!(lang, "reply_link_text");
         let report_text = l10n!(lang, "report_link_text");
@@ -307,9 +317,9 @@ async fn add_reply_link_to_post(
             .link_preview_options(disabled_preview_options())
             .await?;
     } else if matches!(media_type, "sticker" | "video_note") {
-        // У стикера и видеокружка нет подписи — ссылки добавлять нечем.
+        // Stickers and video notes have no caption to attach the links to.
     } else {
-        // GIF сюда тоже попадает: у анимации подпись редактируется нормально.
+        // GIFs land here too: an animation's caption edits fine.
         bot.edit_message_caption(chat, MessageId(msg_id))
             .caption(final_caption)
             .parse_mode(ParseMode::Html)

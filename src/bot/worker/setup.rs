@@ -9,13 +9,14 @@ pub(super) async fn handle_setup(bot: &Bot, msg: &Message, state: &WorkerState) 
     let text = msg.text().unwrap_or("");
     let bot_id = state.bot_id;
     if text.starts_with("/start") {
+        // English is the default language; Russian stays selectable here.
         let kb = InlineKeyboardMarkup::new(vec![vec![
-            InlineKeyboardButton::callback("🇷🇺 Русский", "setup_lang_ru"),
             InlineKeyboardButton::callback("🇬🇧 English", "setup_lang_en"),
+            InlineKeyboardButton::callback("🇷🇺 Русский", "setup_lang_ru"),
         ]]);
         bot.send_message(
             msg.chat.id,
-            "👋 Давайте настроим вашего бота!\nPlease select your language:\nПожалуйста, выберите язык:",
+            "👋 Let's set up your bot!\nPlease select your language:\nПожалуйста, выберите язык:",
         )
         .reply_markup(kb)
         .await?;
@@ -26,7 +27,7 @@ pub(super) async fn handle_setup(bot: &Bot, msg: &Message, state: &WorkerState) 
         bot.send_message(
             msg.chat.id,
             format!(
-                "{}\nОтправьте в ваш канал команду:\n<code>/connect {}</code>",
+                "{}\n<code>/connect {}</code>",
                 l10n!(lang, "setup_enter_channel"),
                 code
             ),
@@ -35,8 +36,8 @@ pub(super) async fn handle_setup(bot: &Bot, msg: &Message, state: &WorkerState) 
         .await?;
     } else {
         let kb = InlineKeyboardMarkup::new(vec![vec![
-            InlineKeyboardButton::callback("🇷🇺 Русский", "setup_lang_ru"),
             InlineKeyboardButton::callback("🇬🇧 English", "setup_lang_en"),
+            InlineKeyboardButton::callback("🇷🇺 Русский", "setup_lang_ru"),
         ]]);
         bot.send_message(
             msg.chat.id,
@@ -59,7 +60,7 @@ pub(super) async fn process_channel_post(bot: &Bot, post: &Message, state: &Work
         if let Some(expected_code) = state.db.get_setup_code(state.bot_id).await? {
             if expected_code.to_lowercase() == code_provided {
                 let channel_id = post.chat.id.0;
-                let channel_name = post.chat.title().unwrap_or("Канал").to_string();
+                let channel_name = post.chat.title().unwrap_or("Channel").to_string();
                 let channel_username = post.chat.username().map(|s| s.to_string());
                 state
                     .db

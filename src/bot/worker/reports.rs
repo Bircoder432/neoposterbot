@@ -40,6 +40,13 @@ pub(super) async fn handle_report_content(
         .db
         .create_report(state.bot_id, channel_msg_id as i32, &user_hash, reason)
         .await?;
+    tracing::debug!(
+        target: "worker",
+        bot_id = state.bot_id,
+        channel_msg_id,
+        reason_len = reason.len(),
+        "Report submitted (reporter hash and reason text not logged)"
+    );
 
     notify_admins_about_report(bot, state, reason, lang).await;
 

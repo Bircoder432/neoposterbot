@@ -24,6 +24,7 @@ impl BotManager {
 
     pub async fn start_all(&self) -> anyhow::Result<()> {
         let bots = self.db.get_all_bots().await?;
+        tracing::info!("Starting {} worker bot(s)", bots.len());
         for bot in bots {
             self.start_worker(bot).await;
         }

@@ -143,7 +143,8 @@ pub(super) async fn handle_callback_query(bot: &Bot, q: &CallbackQuery, state: &
         return Ok(());
     }
 
-    // ---- Language switching (owner and admins, including frozen ones) ----
+    // ---- Language switching (owner and admins, including frozen ones).
+    // English is the default; Russian stays selectable. ----
     if data == "menu_lang" {
         if !utils::is_authorized(state, user_id).await? {
             bot.answer_callback_query(q.id.clone())
@@ -153,8 +154,8 @@ pub(super) async fn handle_callback_query(bot: &Bot, q: &CallbackQuery, state: &
         }
         let kb = InlineKeyboardMarkup::new(vec![
             vec![
-                InlineKeyboardButton::callback("🇷🇺 Русский", "setlang_ru"),
                 InlineKeyboardButton::callback("🇬🇧 English", "setlang_en"),
+                InlineKeyboardButton::callback("🇷🇺 Русский", "setlang_ru"),
             ],
             vec![InlineKeyboardButton::callback(
                 l10n!(lang, "back_to_menu_btn"),
@@ -171,17 +172,17 @@ pub(super) async fn handle_callback_query(bot: &Bot, q: &CallbackQuery, state: &
         return Ok(());
     }
 
-    if data == "setlang_ru" || data == "setlang_en" {
+    if data == "setlang_en" || data == "setlang_ru" {
         if !utils::is_authorized(state, user_id).await? {
             bot.answer_callback_query(q.id.clone())
                 .text(l10n!(lang, "no_access"))
                 .await?;
             return Ok(());
         }
-        let new_lang = if data == "setlang_ru" {
-            Locale::Ru
-        } else {
+        let new_lang = if data == "setlang_en" {
             Locale::En
+        } else {
+            Locale::Ru
         };
         state.db.set_language(bot_id, new_lang).await?;
         {
@@ -258,6 +259,12 @@ pub(super) async fn handle_callback_query(bot: &Bot, q: &CallbackQuery, state: &
         }
         if let Some(code) = data.strip_prefix("revoke_invite_") {
             state.db.revoke_admin_invite(state.bot_id, code).await?;
+            tracing::info!(
+                target: "worker",
+                bot_id = state.bot_id,
+                admin = user_id,
+                "Owner revoked a moderator invite (code not logged)"
+            );
             bot.answer_callback_query(q.id.clone())
                 .text(l10n!(lang, "invite_revoked_msg"))
                 .await?;
@@ -288,6 +295,13 @@ pub(super) async fn handle_callback_query(bot: &Bot, q: &CallbackQuery, state: &
                     .db
                     .set_admin_frozen(state.bot_id, target_id, true)
                     .await?;
+                tracing::info!(
+                    target: "worker",
+                    bot_id = state.bot_id,
+                    admin = user_id,
+                    target = target_id,
+                    "Owner froze a moderator"
+                );
                 let admin_name = utils::get_admin_name(state, user_id).await;
                 let _ = state
                     .db
@@ -333,6 +347,13 @@ pub(super) async fn handle_callback_query(bot: &Bot, q: &CallbackQuery, state: &
                     .db
                     .set_admin_frozen(state.bot_id, target_id, false)
                     .await?;
+                tracing::info!(
+                    target: "worker",
+                    bot_id = state.bot_id,
+                    admin = user_id,
+                    target = target_id,
+                    "Owner unfroze a moderator"
+                );
                 let admin_name = utils::get_admin_name(state, user_id).await;
                 let _ = state
                     .db
@@ -392,6 +413,13 @@ pub(super) async fn handle_callback_query(bot: &Bot, q: &CallbackQuery, state: &
             let target_id: i64 = id_str.parse().unwrap_or(0);
             if target_id > 0 && target_id != state.client_tg_id {
                 state.db.remove_admin(state.bot_id, target_id).await?;
+                tracing::info!(
+                    target: "worker",
+                    bot_id = state.bot_id,
+                    admin = user_id,
+                    target = target_id,
+                    "Owner removed a moderator"
+                );
                 let admin_name = utils::get_admin_name(state, user_id).await;
                 let _ = state
                     .db
@@ -471,6 +499,13 @@ pub(super) async fn handle_callback_query(bot: &Bot, q: &CallbackQuery, state: &
         }
         if let Some(username) = data.strip_prefix("unblacklist_") {
             let removed = state.db.remove_banned_username(bot_id, username).await?;
+            tracing::info!(
+                target: "worker",
+                bot_id,
+                moderator = user_id,
+                removed,
+                "Moderator removed an entry from the username blacklist (entry not logged)"
+            );
             let (text, markup) = menu::build_blacklist(state, lang).await;
             bot.edit_message_text(chat_id, message_id, text)
                 .parse_mode(teloxide::types::ParseMode::Html)
@@ -578,6 +613,13 @@ pub(super) async fn handle_callback_query(bot: &Bot, q: &CallbackQuery, state: &
                     .db
                     .log_action(bot_id, user_id, &admin_name, "pardon", ban_id)
                     .await;
+                tracing::info!(
+                    target: "worker",
+                    bot_id,
+                    moderator = user_id,
+                    ban_id = %ban_id,
+                    "Moderator pardoned a banned user"
+                );
                 let (text, kb) = menu::build_banned_list(state, lang).await;
                 bot.edit_message_text(chat_id, message_id, text)
                     .parse_mode(teloxide::types::ParseMode::Html)
@@ -718,6 +760,7 @@ async fn handle_approve(
     let proposal = match state.proposals.take_active(id).await {
         Some(p) => p,
         None => {
+            tracing::debug!(target: "worker", bot_id = state.bot_id, proposal_id = id, moderator = q.from.id.0 as i64, "approve click on already-processed proposal");
             bot.answer_callback_query(q.id.clone())
                 .text(l10n!(lang, "already_processing"))
                 .await?;
@@ -725,6 +768,14 @@ async fn handle_approve(
             return Ok(());
         }
     };
+    tracing::info!(
+        target: "worker",
+        bot_id = state.bot_id,
+        proposal_id = id,
+        moderator = q.from.id.0 as i64,
+        messages = proposal.messages.len(),
+        "Moderator approved a proposal"
+    );
     // The original post may have been deleted while the proposal was waiting
     // in the queue: a reply without its parent post cannot be published, so
     // auto-reject it and tell the moderator why.
@@ -803,6 +854,13 @@ async fn handle_reject(
 ) -> R {
     match state.proposals.reject(id).await {
         Some(_) => {
+            tracing::info!(
+        target: "worker",
+        bot_id = state.bot_id,
+        proposal_id = id,
+        moderator = q.from.id.0 as i64,
+        "Moderator rejected a proposal"
+    );
             bot.answer_callback_query(q.id.clone())
                 .text(l10n!(lang, "rejected"))
                 .await?;

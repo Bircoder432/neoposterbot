@@ -39,6 +39,13 @@ pub(super) async fn handle_admin_invite(
                 .db
                 .add_admin(state.bot_id, user_id, &user_name, frozen)
                 .await?;
+            tracing::info!(
+                target: "worker",
+                bot_id = state.bot_id,
+                moderator = user_id,
+                frozen,
+                "New moderator joined via invite"
+            );
             if frozen {
                 bot.send_message(chat_id, l10n!(lang, "admin_added_frozen_notification"))
                     .await?;

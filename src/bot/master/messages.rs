@@ -19,10 +19,17 @@ pub(super) async fn process_master_message(
     let lang = super::get_locale(state, user_id).await;
 
     if let Some(payment) = msg.successful_payment() {
+        tracing::debug!(
+            target: "master",
+            user_id,
+            payload = %payment.invoice_payload,
+            "successful payment received (amount not logged)"
+        );
         if payment.invoice_payload == "pro_sub_1m" {
             let days = state.db.get_pro_days().await?;
             let until = state.db.upgrade_to_pro(user_id).await.ok().flatten();
             let _ = state.db.clear_pending_discount(user_id).await;
+            tracing::debug!(target: "master", user_id, days, pro_until = until.map(|d| d.to_string()), "PRO granted after payment");
             let until_str = until
                 .map(|d| l10n!(lang, "master_pro_until_suffix", date = d.format("%d.%m.%Y")))
                 .unwrap_or_default();
@@ -51,6 +58,7 @@ pub(super) async fn process_master_message(
     }
 
     // Language selection for every user (the owner and clients alike).
+    // English is the default; Russian stays available via /lang.
     if text.starts_with("/lang") {
         let arg = text.splitn(2, char::is_whitespace).nth(1).unwrap_or("").trim();
         match crate::locales::Locale::parse(arg) {
@@ -61,8 +69,8 @@ pub(super) async fn process_master_message(
             }
             None => {
                 let kb = InlineKeyboardMarkup::new(vec![vec![
-                    InlineKeyboardButton::callback("🇷🇺 Русский", "mlang_ru"),
                     InlineKeyboardButton::callback("🇬🇧 English", "mlang_en"),
+                    InlineKeyboardButton::callback("🇷🇺 Русский", "mlang_ru"),
                 ]]);
                 bot.send_message(chat_id, l10n!(lang, "master_lang_title"))
                     .reply_markup(kb)
@@ -119,6 +127,13 @@ pub(super) async fn process_master_message(
             if parts.len() == 3 {
                 let tg_id: i64 = parts[1].parse().unwrap_or(0);
                 let plan = parts[2];
+                tracing::info!(
+                    target: "master",
+                    admin = user_id,
+                    tg_user_id = tg_id,
+                    plan,
+                    "Administrator changed a client plan"
+                );
                 let stopped = state.db.set_client_plan(tg_id, plan).await?;
                 for id in &stopped {
                     state.manager.stop_worker(*id).await;
@@ -141,6 +156,12 @@ pub(super) async fn process_master_message(
             let parts: Vec<&str> = text.splitn(2, ' ').collect();
             if parts.len() == 2 {
                 let tg_id: i64 = parts[1].parse().unwrap_or(0);
+                tracing::info!(
+                    target: "master",
+                    admin = user_id,
+                    tg_user_id = tg_id,
+                    "Administrator banned a client"
+                );
                 let bot_ids = state.db.ban_client(tg_id).await?;
                 for bid in bot_ids {
                     state.manager.stop_worker(bid).await;
@@ -281,6 +302,13 @@ pub(super) async fn process_master_message(
                             }
                         }
                         state.flow_states.remove(&user_id);
+                        tracing::info!(
+                            target: "master",
+                            admin = user_id,
+                            sent,
+                            failed,
+                            "Broadcast finished (content not logged)"
+                        );
                         bot.send_message(
                             chat_id,
                             l10n!(lang, "broadcast_finished", sent = sent, failed = failed),
@@ -398,6 +426,7 @@ pub(super) async fn process_master_message(
                     match text.trim().parse::<i32>() {
                         Ok(d) if (1..=365).contains(&d) => {
                             state.flow_states.remove(&user_id);
+                            tracing::info!(target: "master", admin = user_id, days = d, "Administrator changed the PRO subscription duration");
                             state.db.set_setting("pro_days", &d.to_string()).await?;
                             bot.send_message(
                                 chat_id,
@@ -420,6 +449,7 @@ pub(super) async fn process_master_message(
                     match text.trim().parse::<i64>() {
                         Ok(p) if (1..=250_000).contains(&p) => {
                             state.flow_states.remove(&user_id);
+                            tracing::info!(target: "master", admin = user_id, price = p, "Administrator changed the PRO price");
                             state
                                 .db
                                 .set_setting("pro_price_stars", &p.to_string())

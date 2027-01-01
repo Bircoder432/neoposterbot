@@ -823,10 +823,7 @@ pub(super) async fn send_bot_info(
     bot_id: i32,
     lang: Locale,
 ) -> R {
-    let pool = &state.db.pool;
-    let bot_cfg: Option<crate::db::models::BotConfig> = sqlx::query_as(
-        "SELECT b.*, c.tg_user_id as client_tg_id FROM bots b JOIN clients c ON b.client_id = c.id WHERE b.id = $1"
-    ).bind(bot_id).fetch_optional(pool).await?;
+    let bot_cfg = state.db.get_bot_by_id(bot_id).await?;
 
     if let Some(b) = bot_cfg {
         let channel_display = b.channel_username.clone().unwrap_or_else(|| {
@@ -942,7 +939,8 @@ pub(super) async fn show_banned_clients(
 
 /// Language picker shared by the owner menu and the client cabinet.
 /// `prefix` selects the callback data ("owner_lang" or "mlang"),
-/// `back_data` is the callback the back button returns to.
+/// `back_data` is the callback of the back button. English goes first —
+/// it is the primary language.
 pub(super) async fn show_lang_chooser(
     bot: &Bot,
     chat_id: ChatId,
@@ -953,8 +951,8 @@ pub(super) async fn show_lang_chooser(
 ) -> R {
     let keyboard = vec![
         vec![
-            InlineKeyboardButton::callback("🇷🇺 Русский", format!("{prefix}_ru")),
             InlineKeyboardButton::callback("🇬🇧 English", format!("{prefix}_en")),
+            InlineKeyboardButton::callback("🇷🇺 Русский", format!("{prefix}_ru")),
         ],
         vec![InlineKeyboardButton::callback(l10n!(lang, "back_btn"), back_data)],
     ];

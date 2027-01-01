@@ -69,6 +69,19 @@ pub async fn run_worker_bot(
 }
 
 async fn handle_message(bot: Bot, msg: Message, state: WorkerState) -> ResponseResult {
+    // Debug log: identifiers and media kind only — never the text.
+    tracing::debug!(
+        target: "worker",
+        bot_id = state.bot_id,
+        user_id = msg.from.as_ref().map(|u| u.id.0 as i64),
+        chat_id = msg.chat.id.0,
+        has_text = msg.text().is_some(),
+        media_type = msg.photo().is_some().then_some("photo")
+            .or_else(|| msg.video().is_some().then_some("video"))
+            .or_else(|| msg.document().is_some().then_some("document"))
+            .unwrap_or("other"),
+        "worker message received"
+    );
     if let Err(e) = dispatch_message(&bot, &msg, &state).await {
         tracing::error!(error = %e, "Worker bot message handler error");
     }
@@ -107,14 +120,17 @@ async fn dispatch_message(bot: &Bot, msg: &Message, state: &WorkerState) -> R {
         if user_id != state.client_tg_id {
             return Ok(());
         }
+        tracing::debug!(target: "worker", bot_id, user_id, "setup mode message");
         return setup::handle_setup(bot, msg, state).await;
     }
 
     if msg.text().is_some_and(|t| t.starts_with('/')) {
+        tracing::debug!(target: "worker", bot_id, user_id, "command dispatched");
         return commands::dispatch_command(bot, msg, state).await;
     }
 
     if let Some(entry) = state.user_states.get(&user_id).map(|e| e.clone()) {
+        tracing::debug!(target: "worker", bot_id, user_id, state = %entry.state, "active user state");
         match entry.state.as_str() {
             "reply_mode" => {
                 return proposals::handle_reply_content(bot, msg, state, entry.temp_target_id)
@@ -141,5 +157,6 @@ async fn dispatch_message(bot: &Bot, msg: &Message, state: &WorkerState) -> R {
         }
     }
 
+    tracing::debug!(target: "worker", bot_id, user_id, "treating message as proposal");
     proposals::handle_proposal(bot, msg, state).await
 }

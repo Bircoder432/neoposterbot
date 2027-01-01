@@ -1,25 +1,20 @@
+# No PostgreSQL needed: the bot uses embedded SurrealDB (SurrealKV) storing
+# data directly on the container filesystem.
 services:
-  db:
-    image: postgres:16-alpine
-    container_name: posterbot_db
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: botuser
-      POSTGRES_PASSWORD: botpass
-      POSTGRES_DB: posterbot
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-
   constructor_bot:
     build: .
     container_name: constructor_bot
     restart: unless-stopped
     env_file: .env
-    depends_on:
-      - db
     environment:
       - RUST_LOG=posterbot_constructor=info,teloxide=info
-      - DATABASE_URL=postgres://botuser:botpass@db:5432/posterbot
+      - DATABASE_PATH=/app/data/surreal
+      # RAM buffers of the storage engine (the SurrealKV default takes
+      # "half of RAM minus 1 GiB" for the block cache — far too much for a bot).
+      - DB_BLOCK_CACHE=32MiB
+      - DB_MEMTABLE=32MiB
+    volumes:
+      - botdata:/app/data
 
 volumes:
-  pgdata:
+  botdata:

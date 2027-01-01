@@ -129,7 +129,7 @@ mod tests {
     #[test]
     fn test_truncate_chars() {
         assert_eq!(truncate_chars("hello", 10), "hello");
-        assert_eq!(truncate_chars("привет мир", 6), "привет…");
+        assert_eq!(truncate_chars("こんにちは世界", 4), "こんにち…");
         assert_eq!(truncate_chars("", 5), "");
     }
 }

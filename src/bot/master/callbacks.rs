@@ -166,11 +166,11 @@ pub(super) async fn process_master_callback(
         return Ok(());
     }
 
-    if data == "mlang_ru" || data == "mlang_en" {
-        let new_lang = if data == "mlang_ru" {
-            Locale::Ru
-        } else {
+    if data == "mlang_en" || data == "mlang_ru" {
+        let new_lang = if data == "mlang_en" {
             Locale::En
+        } else {
+            Locale::Ru
         };
         state.db.set_client_lang_safe(user_id, new_lang).await?;
         bot.answer_callback_query(q.id.clone())
@@ -225,7 +225,7 @@ pub(super) async fn process_master_callback(
             .insert(user_id, FlowState::AwaitingBroadcast);
         bot.send_message(
             chat_id,
-            format!("{}\n/cancel — отмена.", l10n!(lang, "broadcast_prompt")),
+            format!("{}\n{}", l10n!(lang, "broadcast_prompt"), l10n!(lang, "broadcast_cancel_hint")),
         )
         .await?;
         bot.answer_callback_query(q.id.clone()).await?;
@@ -275,6 +275,12 @@ pub(super) async fn process_master_callback(
             let client = state.db.get_client_by_tg_id(tg_id).await?;
             if let Some(c) = client {
                 if c.banned {
+                    tracing::info!(
+                        target: "master",
+                        admin = user_id,
+                        tg_user_id = tg_id,
+                        "Administrator unbanned a client and reactivated their bots"
+                    );
                     let bots = state.db.unban_client(tg_id).await?;
                     // Free plan: keep only one active bot after unban.
                     let stopped = state.db.enforce_free_bot_limit(tg_id).await?;
@@ -303,11 +309,11 @@ pub(super) async fn process_master_callback(
         return Ok(());
     }
 
-    if data == "owner_lang_ru" || data == "owner_lang_en" {
-        let new_lang = if data == "owner_lang_ru" {
-            Locale::Ru
-        } else {
+    if data == "owner_lang_en" || data == "owner_lang_ru" {
+        let new_lang = if data == "owner_lang_en" {
             Locale::En
+        } else {
+            Locale::Ru
         };
         state
             .db
@@ -353,9 +359,10 @@ pub(super) async fn process_master_callback(
     if let Some(n) = data.strip_prefix("prodays_") {
         if let Ok(days) = n.parse::<i32>() {
             if (1..=365).contains(&days) {
+                tracing::info!(target: "master", admin = user_id, days, "Administrator changed the PRO subscription duration");
                 state.db.set_setting("pro_days", &days.to_string()).await?;
                 bot.answer_callback_query(q.id.clone())
-                    .text("✅ Срок PRO обновлён")
+                    .text(l10n!(lang, "pro_days_updated"))
                     .await?;
                 ui::show_pro_settings(bot, chat_id, Some(message_id), state).await?;
                 return Ok(());
@@ -366,12 +373,13 @@ pub(super) async fn process_master_callback(
     if let Some(n) = data.strip_prefix("proprice_") {
         if let Ok(price) = n.parse::<i64>() {
             if (1..=250_000).contains(&price) {
+                tracing::info!(target: "master", admin = user_id, price, "Administrator changed the PRO price");
                 state
                     .db
                     .set_setting("pro_price_stars", &price.to_string())
                     .await?;
                 bot.answer_callback_query(q.id.clone())
-                    .text("✅ Цена PRO обновлена")
+                    .text(l10n!(lang, "pro_price_updated"))
                     .await?;
                 ui::show_pro_settings(bot, chat_id, Some(message_id), state).await?;
                 return Ok(());
@@ -492,6 +500,13 @@ pub(super) async fn process_master_callback(
     if let Some(id_str) = data.strip_prefix("promo_toggle_") {
         if let Ok(promo_id) = id_str.parse::<i32>() {
             if let Some(promo) = state.db.get_promo_by_id(promo_id).await? {
+                tracing::info!(
+                    target: "master",
+                    admin = user_id,
+                    promo_id,
+                    enabled = !promo.active,
+                    "Administrator toggled a promo code (code not logged)"
+                );
                 state.db.set_promo_active(promo_id, !promo.active).await?;
             }
             ui::show_promo_details(bot, chat_id, message_id, state, promo_id).await?;
@@ -504,6 +519,12 @@ pub(super) async fn process_master_callback(
 
     if let Some(id_str) = data.strip_prefix("promo_delok_") {
         if let Ok(promo_id) = id_str.parse::<i32>() {
+            tracing::info!(
+                target: "master",
+                admin = user_id,
+                promo_id,
+                "Administrator deleted a promo code"
+            );
             state.db.delete_promo_code(promo_id).await?;
             ui::show_promo_list(bot, chat_id, Some(message_id), state, 0).await?;
             bot.answer_callback_query(q.id.clone())
@@ -550,6 +571,12 @@ pub(super) async fn process_master_callback(
             let client = state.db.get_client_by_tg_id(tg_id).await?;
             if let Some(c) = client {
                 if c.banned {
+                    tracing::info!(
+                        target: "master",
+                        admin = user_id,
+                        tg_user_id = tg_id,
+                        "Administrator unbanned a client and reactivated their bots"
+                    );
                     let bots = state.db.unban_client(tg_id).await?;
                     // Free plan: keep only one active bot after unban.
                     let stopped = state.db.enforce_free_bot_limit(tg_id).await?;
@@ -644,6 +671,14 @@ pub(super) async fn create_promo_and_reply(
     max_uses: i32,
 ) -> R {
     let db_kind = if kind == "free" { "free_pro" } else { "discount" };
+    tracing::info!(
+        target: "master",
+        admin = user_id,
+        kind = %db_kind,
+        param,
+        max_uses,
+        "Administrator created a promo code (code not logged)"
+    );
     let promo = state
         .db
         .create_promo_code(db_kind, param, max_uses, user_id)

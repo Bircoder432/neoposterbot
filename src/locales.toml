@@ -489,6 +489,12 @@ master_banclient_ok = "🚫 Client {id} banned. Bots stopped."
 master_banned_title = "🚫 <b>Banned clients</b> (page {page}/{total})\nTap a client to unban them instantly."
 master_banned_empty = "✅ No banned clients."
 
+# PRO settings confirmations
+pro_days_updated = "✅ PRO duration updated"
+pro_price_updated = "✅ PRO price updated"
+broadcast_cancel_hint = "/cancel to cancel."
+
+
 [ru]
 welcome = """🤖 Добро пожаловать в анонимную предложку!
 Просто отправьте сюда ваше предложение, идею или сообщение, и оно будет анонимно рассмотрено модераторами.
@@ -979,3 +985,9 @@ master_bots_stopped_note = " Лишние боты остановлены: {coun
 master_banclient_ok = "🚫 Клиент {id} забанен. Боты остановлены."
 master_banned_title = "🚫 <b>Заблокированные клиенты</b> (стр. {page}/{total})\nНажмите на клиента, чтобы мгновенно разбанить."
 master_banned_empty = "✅ Заблокированных клиентов нет."
+
+# PRO settings confirmations
+pro_days_updated = "✅ Срок PRO обновлён"
+pro_price_updated = "✅ Цена PRO обновлена"
+broadcast_cancel_hint = "/cancel — отмена."
+

@@ -34,13 +34,15 @@ impl ProposalStore {
         }
     }
 
-    pub async fn push(&self, msg: IncomingProposal) -> bool {
+    /// Queues an incoming proposal. Returns the assigned proposal number, or
+    /// `None` for a duplicate message (the caller logs the number it receives).
+    pub async fn push(&self, msg: IncomingProposal) -> Option<u64> {
         let mut inner = self.inner.lock().await;
         if inner.seen.len() > 50_000 {
             inner.seen.clear();
         }
         if !inner.seen.insert((msg.chat_id, msg.telegram_message_id)) {
-            return false;
+            return None;
         }
 
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
@@ -65,7 +67,7 @@ impl ProposalStore {
                 messages: vec![entry],
             });
         }
-        true
+        Some(id)
     }
 
     pub async fn pop_next(&self) -> Option<Proposal> {
@@ -182,7 +184,7 @@ mod tests {
         let store = ProposalStore::new();
         let p = make_proposal(1, 10, "single_1");
 
-        assert!(store.push(p).await);
+        assert!(store.push(p).await.is_some());
 
         let popped = store.pop_next().await.unwrap();
         assert_eq!(popped.group_id, "single_1");
@@ -195,8 +197,8 @@ mod tests {
         let p1 = make_proposal(1, 10, "single_1");
         let p2 = make_proposal(1, 10, "single_1");
 
-        assert!(store.push(p1).await);
-        assert!(!store.push(p2).await);
+        assert!(store.push(p1).await.is_some());
+        assert!(store.push(p2).await.is_none());
 
         let popped = store.pop_next().await.unwrap();
         assert_eq!(popped.messages.len(), 1);

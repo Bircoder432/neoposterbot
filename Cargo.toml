@@ -1,12 +1,12 @@
 [package]
 name = "posterbot_constructor"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2024"
 rust-version = "1.94.1"
 
 [dependencies]
 teloxide = { version = "0.17.0", default-features = false, features = ["rustls", "ctrlc_handler", "macros"] }
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "macros", "chrono", "migrate", "tls-rustls"] }
+surrealdb = { version = "4.1.6", default-features = false, features = ["kv-surrealkv"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -20,9 +20,19 @@ sha2 = "0.10"
 serde = "1.0.229"
 toml = "1.1.8"
 regex = "1.13.1"
+# Только для утилиты переезда со старой базы (cargo build --features migrate-postgres).
+sqlx = { version = "0.9", default-features = false, optional = true, features = ["runtime-tokio", "postgres", "chrono", "tls-rustls"] }
 
 [dev-dependencies]
 tempfile = "3"
+
+[features]
+migrate-postgres = ["dep:sqlx"]
+
+[[bin]]
+name = "migrate-from-postgres"
+path = "src/bin/migrate_from_postgres.rs"
+required-features = ["migrate-postgres"]
 
 [profile.release]
 opt-level = 3

@@ -106,7 +106,18 @@ pub(super) async fn handle_proposal(bot: &Bot, msg: &Message, state: &WorkerStat
         })
         .await;
 
-    if inserted {
+    if let Some(proposal_id) = inserted {
+        // Anonymous operational log: proposal number and worker only —
+        // never the sender, the text or the file id.
+        tracing::info!(
+            target: "worker",
+            bot_id = state.bot_id,
+            proposal_id,
+            "Proposal submitted to the moderation queue"
+        );
+    }
+
+    if inserted.is_some() {
         if parent_message_id.is_some() {
             let kb = InlineKeyboardMarkup::new(vec![vec![InlineKeyboardButton::callback(
                 l10n!(lang, "cancel_proposal_btn"),
@@ -267,7 +278,17 @@ pub(super) async fn handle_reply_content(
         })
         .await;
 
-    if inserted {
+    if let Some(proposal_id) = inserted {
+        // Anonymous operational log: proposal number and worker only.
+        tracing::info!(
+            target: "worker",
+            bot_id = state.bot_id,
+            proposal_id,
+            "Reply proposal submitted to the moderation queue"
+        );
+    }
+
+    if inserted.is_some() {
         state.user_states.remove(&user_id);
         let kb = InlineKeyboardMarkup::new(vec![vec![InlineKeyboardButton::callback(
             l10n!(lang, "cancel_proposal_btn"),
@@ -368,6 +389,14 @@ pub(super) async fn handle_send_ban_reason(
                 .db
                 .log_action(state.bot_id, admin_id, &admin_name, "ban", &ban_id)
                 .await;
+            tracing::info!(
+                target: "worker",
+                bot_id = state.bot_id,
+                moderator = admin_id,
+                proposal_id = entry.proposal_id,
+                ban_id = %ban_id,
+                "Moderator banned the sender of a proposal (sender identity is not logged)"
+            );
             state.user_states.remove(&admin_id);
             bot.send_message(msg.chat.id, l10n!(lang, "user_banned_success"))
                 .await?;
@@ -509,10 +538,10 @@ mod tests {
 
     #[test]
     fn test_strip_link_public_match() {
-        let mut text = "Привет, посмотри https://t.me/mychan/15 вот это".to_string();
+        let mut text = "Hey, look at https://t.me/mychan/15 please".to_string();
         let res = parse_and_strip_tme_link(&mut text, 0, Some("mychan"));
         assert_eq!(res, Some(15));
-        assert_eq!(text, "Привет, посмотри  вот это");
+        assert_eq!(text, "Hey, look at  please");
     }
 
     #[test]
@@ -525,7 +554,7 @@ mod tests {
 
     #[test]
     fn test_strip_link_no_match() {
-        let mut text = "Текст без ссылок https://t.me/otherchan/10".to_string();
+        let mut text = "Text without our link https://t.me/otherchan/10".to_string();
         let original_text = text.clone();
         let res = parse_and_strip_tme_link(&mut text, 0, Some("mychan"));
         assert_eq!(res, None);

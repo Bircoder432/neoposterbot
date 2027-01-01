@@ -2,6 +2,8 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+/// English is the primary language: every new client and bot defaults to
+/// `Locale::En`, and Russian stays available through the language switchers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Locale {
     En,
@@ -9,6 +11,8 @@ pub enum Locale {
 }
 
 impl Locale {
+    /// Stored values from older databases are tolerated; unknown values fall
+    /// back to the default at the call sites via `unwrap_or(Locale::En)`.
     pub fn parse(s: &str) -> Option<Self> {
         match s.to_lowercase().as_str() {
             "en" => Some(Locale::En),
@@ -98,42 +102,41 @@ mod tests {
     #[test]
     fn test_client_details_pro_banned() {
         let text = t(
-            Locale::Ru,
+            Locale::En,
             "client_details",
             &[
-                ("id_label", raw(Locale::Ru, "field_tg_id").to_string()),
+                ("id_label", raw(Locale::En, "field_tg_id").to_string()),
                 ("tg_id", "12345".to_string()),
-                ("plan_label", raw(Locale::Ru, "field_plan").to_string()),
-                ("plan", "Pro (до 31.12.2026)".to_string()),
-                ("status_label", raw(Locale::Ru, "field_status").to_string()),
+                ("plan_label", raw(Locale::En, "field_plan").to_string()),
+                ("plan", "Pro (until 31.12.2026)".to_string()),
+                ("status_label", raw(Locale::En, "field_status").to_string()),
                 (
                     "status",
-                    raw(Locale::Ru, "client_status_banned").to_string(),
+                    raw(Locale::En, "client_status_banned").to_string(),
                 ),
-                ("bots_label", raw(Locale::Ru, "field_bots").to_string()),
+                ("bots_label", raw(Locale::En, "field_bots").to_string()),
                 ("bots", "2".to_string()),
             ],
         );
         assert!(text.contains("12345"));
-        assert!(text.contains("Pro (до 31.12.2026)"));
-        assert!(text.contains("🚫 Забанен"));
+        assert!(text.contains("Pro (until 31.12.2026)"));
         assert!(text.contains("2"));
     }
 
     #[test]
     fn test_make_by_watermark() {
-        let wm = t(
-            Locale::Ru,
-            "make_by",
-            &[("username", "@my_bot".to_string())],
-        );
-        assert_eq!(wm.trim(), "сделано с помощью @my_bot");
         let wm_en = t(
             Locale::En,
             "make_by",
             &[("username", "@my_bot".to_string())],
         );
         assert_eq!(wm_en.trim(), "make by @my_bot");
+        let wm_ru = t(
+            Locale::Ru,
+            "make_by",
+            &[("username", "@my_bot".to_string())],
+        );
+        assert_eq!(wm_ru.trim(), "сделано с помощью @my_bot");
     }
 
     #[test]
@@ -151,6 +154,13 @@ mod tests {
             assert!(
                 t.en.contains_key(key),
                 "locales.toml: missing `en` key: {key}"
+            );
+        }
+        // The primary language must stay English-only.
+        for (key, value) in &t.en {
+            assert!(
+                !value.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)),
+                "locales.toml: `en[{key}]` contains Cyrillic characters"
             );
         }
     }

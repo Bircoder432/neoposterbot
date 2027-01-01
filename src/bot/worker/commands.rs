@@ -81,10 +81,11 @@ async fn handle_set_language(bot: &Bot, msg: &Message, state: &WorkerState, args
         }
         None => {
             // Offer the language picker instead of demanding a command argument.
+            // English goes first — it is the primary language.
             let kb = InlineKeyboardMarkup::new(vec![
                 vec![
-                    InlineKeyboardButton::callback("🇷🇺 Русский", "setlang_ru"),
                     InlineKeyboardButton::callback("🇬🇧 English", "setlang_en"),
+                    InlineKeyboardButton::callback("🇷🇺 Русский", "setlang_ru"),
                 ],
                 vec![InlineKeyboardButton::callback(
                     l10n!(lang, "back_to_menu_btn"),
